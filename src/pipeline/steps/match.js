@@ -288,20 +288,16 @@ export const runMatch = async ({ store, defStore, abs }, outPath, registryPath, 
         PREFIX owl: <${NAMESPACES.owl}>
         SELECT ?a ?b WHERE { ?a owl:sameAs ?b }`, [defStore])
 
-    // owl:differentFrom pins two records apart — a curated veto on a merge. The
-    // pairwise scan below never unions a distinct pair, even when its score clears
-    // the rule (e.g. two co-located einrichtungen whose names overlap).
+    // A curated veto applies to whole clusters, including indirect matches.
     const differentRows = await sparqlSelect(`
         PREFIX owl: <${NAMESPACES.owl}>
         SELECT ?a ?b WHERE { ?a owl:differentFrom ?b }`, [defStore])
-    const distinctPairs = new Set()
-    for (const { a, b } of differentRows) { distinctPairs.add(`${a}|${b}`); distinctPairs.add(`${b}|${a}`) }
-
     // Each record's source (cdp:fromSource), and whether a source dedups within
     // itself. A source whose own IDs already distinguish its entities sets
-    // :dedupWithinSource false, so the pairwise scan skips same-source pairs —
-    // only cross-source pairs fuzzy-match. Default true. Explicit owl:sameAs
-    // still merges same-source pairs (it runs earlier, ungated by this).
+    // :dedupWithinSource false. Direct same-source pairs are skipped; fuzzy
+    // clusters also reject indirect same-source matches. Explicit owl:sameAs
+    // allows exceptions. Required exact-key rules can propagate those
+    // equivalences without fuzzy chaining. Default true.
     const FROM_SOURCE = df.namedNode(CDP + "fromSource")
     const sourceOf = new Map()
     for (const q of store.getQuads(null, FROM_SOURCE, null, MAPPED_GRAPH)) sourceOf.set(q.subject.value, q.object.value)
@@ -390,6 +386,15 @@ export const runMatch = async ({ store, defStore, abs }, outPath, registryPath, 
         }
 
         const parent = new Map(subjects.map(s => [s, s]))
+        const exactKeyRule = hard.length > 0 && !weighted.length && hard.every(h => !h.optional)
+        const protectedSources = new Map(subjects.map(s => [s,
+            new Set(exactKeyRule || dedupsWithin(sourceOf.get(s)) ? [] : [sourceOf.get(s)])]))
+        const excluded = new Map(subjects.map(s => [s, new Set()]))
+        for (const { a, b } of differentRows) {
+            if (!parent.has(a) || !parent.has(b)) continue
+            excluded.get(a).add(b)
+            excluded.get(b).add(a)
+        }
         const find = (x) => {
             let r = x
             while (parent.get(r) !== r) r = parent.get(r)
@@ -397,16 +402,28 @@ export const runMatch = async ({ store, defStore, abs }, outPath, registryPath, 
             while (parent.get(c) !== r) { const n = parent.get(c); parent.set(c, r); c = n }
             return r
         }
-        const union = (a, b) => {
+        let curatedVetoes = 0, sourceBlocks = 0
+        const union = (a, b, manual = false) => {
             const ra = find(a), rb = find(b)
-            if (ra !== rb) parent.set(ra, rb)
+            if (ra === rb) return true
+            if ([...excluded.get(ra)].some(s => find(s) === rb)) { curatedVetoes++; return false }
+            const sa = protectedSources.get(ra), sb = protectedSources.get(rb)
+            if (!manual && [...sa].some(source => sb.has(source))) { sourceBlocks++; return false }
+            parent.set(ra, rb)
+            for (const source of sa) sb.add(source)
+            for (const s of excluded.get(ra)) excluded.get(rb).add(s)
+            protectedSources.delete(ra)
+            excluded.delete(ra)
+            return true
         }
 
         const evidence = []
         let sameAsUnions = 0
-        let keptDistinct = 0
         for (const { a, b } of sameAsRows) {
-            if (parent.has(a) && parent.has(b)) { union(a, b); sameAsUnions++; evidence.push({ a, b, manual: true }) }
+            if (!parent.has(a) || !parent.has(b)) continue
+            if (!union(a, b, true)) throw new Error(`match: owl:sameAs between ${a} and ${b} contradicts owl:differentFrom`)
+            sameAsUnions++
+            evidence.push({ a, b, manual: true })
         }
 
         // Grouping turns the O(n²) all-pairs scan into a per-bucket
@@ -461,22 +478,20 @@ export const runMatch = async ({ store, defStore, abs }, outPath, registryPath, 
         // up more than once. Comparing it twice would duplicate its evidence in
         // the match log, so each unordered pair is considered once.
         const considered = new Set()
+        const pairKey = (a, b) => a < b ? `${a}|${b}` : `${b}|${a}`
         const considerPair = (a, b, m) => {
             if (a === b) return
-            const key = a < b ? `${a}|${b}` : `${b}|${a}`
+            const key = pairKey(a, b)
             if (considered.has(key)) return
             considered.add(key)
             const sa = sourceOf.get(a)
             if (sa === sourceOf.get(b) && !dedupsWithin(sa)) return  // source trusts its own IDs
             if (!m) return
-            if (distinctPairs.has(`${a}|${b}`)) { keptDistinct++; return }  // owl:differentFrom veto
-            union(a, b); evidence.push({ a, b, ...m })
+            if (!union(a, b)) return
+            evidence.push({ a, b, ...m })
         }
 
-        // Work units in a fixed order: each bucket, then each unblocked record
-        // against every subject. The order is what makes the parallel path
-        // reproducible -- results are applied in it regardless of which worker
-        // finishes first, so clustering cannot depend on scheduling.
+        // Work units cover each bucket, then each unblocked record against every subject.
         const units = [...buckets.values()].map(members => ({ members }))
         for (const a of unblocked) units.push({ members: [a], against: subjects })
         const pairCount = units.reduce((n, u) =>
@@ -496,6 +511,12 @@ export const runMatch = async ({ store, defStore, abs }, outPath, registryPath, 
                 lastReport = now
                 console.log(`match: ${ruleName} scored ${done.toLocaleString()} of ${total.toLocaleString()} pairs (${Math.round(done / total * 100)}%)`)
             },
+        })
+        // Competing matches take the strongest edge first. IRI order breaks ties
+        // so input order and worker scheduling cannot choose the surviving match.
+        scored.sort((x, y) => {
+            const a = pairKey(x.a, x.b), b = pairKey(y.a, y.b)
+            return y.aggregate - x.aggregate || (a < b ? -1 : a > b ? 1 : 0)
         })
         for (const { a, b, ...m } of scored) considerPair(a, b, m)
 
@@ -577,7 +598,7 @@ export const runMatch = async ({ store, defStore, abs }, outPath, registryPath, 
             }
         }
 
-        console.log(`match: ${rule.match.split("#").pop()} ${subjects.length} entities in ${buckets.size} bucket(s) → ${clusters.size} clusters (${multiMember} multi-member, ${sameAsUnions} sameAs unions, ${keptDistinct} kept distinct)`)
+        console.log(`match: ${rule.match.split("#").pop()} ${subjects.length} entities in ${buckets.size} bucket(s) → ${clusters.size} clusters (${multiMember} multi-member, ${sameAsUnions} sameAs unions, ${curatedVetoes} curated vetoes, ${sourceBlocks} source guard blocks)`)
         // A blocking key that is too aggressive loses true matches silently —
         // the pairs are never compared, so no score exists to notice missing.
         // The shape of the buckets is the only warning an author gets, so it is

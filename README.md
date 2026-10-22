@@ -75,6 +75,12 @@ Optionally add curated `owl:sameAs` / `owl:differentFrom` pairs and
 `:ValueCorrection` entries (known-wrong literals, rewritten at resolve) in
 `config/curation.ttl`.
 
+Set `:dedupWithinSource false` on sources whose IDs distinguish separate records.
+This skips direct same-source pairs and prevents indirect same-source matches in
+fuzzy clusters. Curated `owl:sameAs` pairs allow exceptions. Required exact-key
+rules can propagate curated equivalences, including to same-source records;
+`owl:differentFrom` always keeps records apart across the whole cluster.
+
 To publish the directory as an open dataset, add `config/publication.ttl`. Start
 from a draft derived from your federation:
 
@@ -183,8 +189,9 @@ on the `gh-pages` branch. Their contents load only when a file is opened.
 Minting is write-once: the match step keeps an identity registry
 (`registry/identity.ttl`, created on the first run) assigning each source
 record to its minted entity IRI. A cluster with a known member reuses the
-registered IRI, so identities survive re-harvests however membership evolves;
-only unseen entities mint fresh. Alongside it, `registry/history.ttl` is an
+registered IRI. If it splits, one fragment retains that IRI and others mint new
+ones. Splits are reported in the console; they have no history event yet.
+Alongside it, `registry/history.ttl` is an
 append-only log of identity events (mint, member joined) grouped under a
 timestamped `:Revision` node per changing run — the registry's provenance,
 where the snapshot in `identity.ttl` came from. Both are written only when
