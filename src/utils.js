@@ -118,6 +118,7 @@ export const PATHS = {
     exporter:    (name) => `webapp/exporters/${name}.js`,
     staticDir:   (name) => `sources/${name}/static/`,
     extractQuery:  (name) => `sources/${name}/extract.sparql`,
+    extractModule: (name) => `sources/${name}/extract.js`,
     transform:   (name, t) => `sources/${name}/transform-${t}.sparql`,
     raw:         (name) => `data/ingest/raw/${name}/`,
     lifted:      (name) => `data/ingest/lifted/${name}/`,

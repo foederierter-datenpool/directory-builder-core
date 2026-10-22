@@ -3,6 +3,8 @@ import { CDP, identifierField, PATHS, prefixes, sourceName } from "../../utils.j
 import { tripleStore, writeTurtleFile } from "../write-turtle.js"
 import path from "path"
 import fs from "fs"
+import { pathToFileURL } from "node:url"
+import { DataFactory } from "n3"
 
 // The default extract ships with the engine, like the lift queries.
 const DEFAULT_EXTRACT = path.join(import.meta.dirname, "../../extract/default.sparql")
@@ -85,7 +87,13 @@ export const runExtract = async ({ abs, quads, observations }, sourceIri) => {
     // said how many files there were, and a run that prints (1/1) for every such
     // source is noise rather than progress.
     if (files.length > 1) progress(files.length, true)
-    await writeTurtleFile(abs(outPath), out, prefixes("xyz", "cdp"))
+    const modulePath = abs(PATHS.extractModule(name))
+    let output = out
+    if (fs.existsSync(modulePath)) {
+        const { default: prepare } = await import(pathToFileURL(modulePath).href)
+        output = prepare(out.quads(), DataFactory)
+    }
+    await writeTurtleFile(abs(outPath), output, prefixes("xyz", "cdp"))
 }
 
 // No extract.sparql given: resolve the engine's default template with the

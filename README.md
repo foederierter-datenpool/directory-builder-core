@@ -19,6 +19,7 @@ config/
 sources/<name>/
   fetch.js              # how to fetch this source
   extract.sparql        # how to extract entities from its lifted RDF
+  extract.js            # optional: postprocess extracted quads
   static/               # the data itself, for static-file sources
 registry/
   identity.ttl          # engine-maintained: minted entity IRIs and their
@@ -135,6 +136,11 @@ fields — and puts the resolved query on record under
 `data/pipeline/default-extract-queries/`. `:iriSource` names the mint key
 directly, independent of whether that field is also mapped to
 `schema:identifier` in the output.
+
+An optional `sources/<name>/extract.js` exports a synchronous default function
+`(quads, dataFactory)` returning an iterable of quads. It runs after SPARQL
+extraction and deduplication, before the extracted Turtle is written. Use it for
+source-specific parsing such as HTML-to-text conversion.
 
 A source declared with `:enabled false` stays in the config but is skipped by
 the engines and hidden from the webapp's Sources page — e.g. while its files

@@ -50,3 +50,19 @@ test("a small lifted file is unaffected", async () => {
     await runExtract({ abs, quads: [] }, "https://civic-data.de/pipeline#bigSource")
     assert.equal(parseTtl(fs.readFileSync(abs(PATHS.extracted("big")), "utf8")).length, 3)
 })
+
+test("a source module postprocesses deduplicated extracted quads", async (t) => {
+    const query = `CONSTRUCT { ?s ?p ?o } WHERE { { ?s ?p ?o } UNION { ?s ?p ?o } }`
+    const { root, abs } = stage("extract-module", '<urn:record> <urn:text> "  Text  " .', query)
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+    fs.writeFileSync(abs(PATHS.extractModule("big")), `
+        export default (quads, df) => {
+            if (quads.length !== 1) throw new Error("Expected deduplicated input")
+            return quads.map(q => df.quad(q.subject, q.predicate, df.literal(q.object.value.trim())))
+        }
+    `)
+    await runExtract({ abs, quads: [] }, "https://civic-data.de/pipeline#bigSource")
+    const [quad] = parseTtl(fs.readFileSync(abs(PATHS.extracted("big")), "utf8"))
+    assert.equal(quad.subject.value, "urn:record")
+    assert.equal(quad.object.value, "Text")
+})
