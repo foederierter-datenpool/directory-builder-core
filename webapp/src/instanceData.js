@@ -18,6 +18,8 @@ const fedQuads = parseTtl(federationTtl)
 // The instance's repo URL (:federation :repository …) — undefined when not
 // declared; pages hide their GitHub links then.
 export const repositoryUrl = objectsOf(fedQuads, `${CDP}repository`)[0]
+export const queryEndpoint = fedQuads.find(q =>
+    q.subject.value === `${CDP}federation` && q.predicate.value === `${CDP}queryEndpoint`)?.object.value
 // Display prefixes = the federation's own @prefix declarations; cdp pinned
 // first so cdp:… wins over the empty ":" prefix bound to the same namespace.
 export const displayPrefixes = { ...prefixes("cdp"), ...prefixesOf(federationTtl) }

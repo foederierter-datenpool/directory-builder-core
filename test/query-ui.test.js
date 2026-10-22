@@ -120,6 +120,18 @@ test("query examples keep their declared order and preferred label", () => {
     ])
 })
 
+test("query examples retain file-backed queries for editor links", () => {
+    const [example] = readQueryExamples(`
+        @prefix cdp: <https://civic-data.de/pipeline#> .
+        @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+        <urn:example:origins> a cdp:QueryExample ; rdfs:label "Origins" ;
+            cdp:queryFile "webapp/content/queries/origins.sparql" .
+    `)
+    assert.equal(example.id, "urn:example:origins")
+    assert.equal(example.queryFile, "webapp/content/queries/origins.sparql")
+    assert.equal(example.query, undefined)
+})
+
 test("Sparnatural config follows target fields and declared relationships", () => {
     const federation = `
         @prefix : <https://civic-data.de/pipeline#> .

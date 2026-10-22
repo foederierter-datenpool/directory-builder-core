@@ -4,6 +4,7 @@ const RDF_TYPE = `${NAMESPACES.rdf}type`
 const RDFS_LABEL = `${NAMESPACES.rdfs}label`
 const QUERY_EXAMPLE = `${CDP}QueryExample`
 const QUERY = `${CDP}query`
+const QUERY_FILE = `${CDP}queryFile`
 const ORDER = `${CDP}order`
 const VISUAL_FROM = `${CDP}visualFrom`
 const VISUAL_BRANCH = `${CDP}visualBranch`
@@ -41,10 +42,11 @@ export function readQueryExamples(turtle, language = "en") {
             id: subject,
             name: preferredLabel(termsOf(quads, subject, RDFS_LABEL), language),
             query: termsOf(quads, subject, QUERY)[0]?.value,
+            queryFile: termsOf(quads, subject, QUERY_FILE)[0]?.value,
             visual: hasVisualPath ? visual : undefined,
             order: Number(termsOf(quads, subject, ORDER)[0]?.value ?? index),
         }
     })
-        .filter((example) => example.name && (example.query || example.visual))
+        .filter((example) => example.name && (example.query || example.queryFile || example.visual))
         .sort((left, right) => left.order - right.order)
 }

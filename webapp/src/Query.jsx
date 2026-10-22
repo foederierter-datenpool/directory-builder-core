@@ -1,6 +1,6 @@
-// Query opens the editor first; the complete directory loads on demand in a worker.
+// Query uses the instance's endpoint, or loads the directory on demand in a worker.
 
-import { displayPrefixes, federationTtl, fetchTexts } from "./instanceData.js"
+import { displayPrefixes, federationTtl, fetchText, fetchTexts, queryEndpoint } from "./instanceData.js"
 import { PATHS } from "@directory-builder/core/utils"
 import { readQueryExamples } from "./queryExamples.js"
 import { queryRequest } from "./queryWorkerClient.js"
@@ -8,23 +8,25 @@ import { buildSparnaturalConfig, buildSparnaturalQuery } from "./sparnaturalConf
 import HelpTip from "./HelpTip.jsx"
 import SparnaturalBuilder from "./SparnaturalBuilder.jsx"
 import React, { useCallback, useEffect, useRef, useState } from "react"
+import { useLocation } from "react-router-dom"
 import "@zazuko/yasgui/build/yasgui.min.css"
 import Yasgui from "@zazuko/yasgui"
 
-// Yasgui talks to a SPARQL endpoint over HTTP. We have no endpoint — queries
-// run in-browser against an n3 Store. So we point Yasgui at this fake URL and
-// install a fetch interceptor that routes those requests through Comunica.
-const ENDPOINT = "http://local/sparql"
+// Browser mode intercepts only this URL; configured endpoints use Yasgui's HTTP client.
+const LOCAL_ENDPOINT = "http://local/sparql"
+const ENDPOINT = queryEndpoint || LOCAL_ENDPOINT
 const EDITOR_HEIGHT = "300px"
 const [queryExamplesTtl, querySparql] = await fetchTexts([PATHS.queryExamples, PATHS.query])
 
 // Instances own the editor's starting query via webapp/content/query.sparql
 // (fetched at runtime like the About prose); plain select-all without one.
 const INITIAL_QUERY = querySparql || "SELECT * WHERE { ?s ?p ?o } LIMIT 100"
-const QUERY_EXAMPLES = readQueryExamples(queryExamplesTtl)
-    .map((example) => example.visual
-        ? { ...example, visual: buildSparnaturalQuery(federationTtl, example.visual) }
-        : example)
+const QUERY_EXAMPLES = (await Promise.all(readQueryExamples(queryExamplesTtl)
+    .map(async example => ({
+        ...example,
+        query: example.query ?? (example.queryFile ? await fetchText(example.queryFile) : undefined),
+        visual: example.visual ? buildSparnaturalQuery(federationTtl, example.visual) : undefined,
+    }))))
     .filter((example) => example.query || example.visual)
 const TEXT_EXAMPLES = QUERY_EXAMPLES.filter((example) => example.query)
 const VISUAL_EXAMPLES = QUERY_EXAMPLES.filter((example) => example.visual)
@@ -75,13 +77,13 @@ const installInterceptor = () => {
     const orig = window.fetch.bind(window)
     window.fetch = async (input, init) => {
         const url = input instanceof Request ? input.url : (typeof input === "string" ? input : input?.url)
-        if (!url?.startsWith(ENDPOINT)) return orig(input, init)
+        if (!url?.startsWith(LOCAL_ENDPOINT)) return orig(input, init)
         return handleSparql(await requestParts(input, init), status => reportProgress(status))
     }
 }
 
 // Yasgui's default share link clobbers the React Router hash. Emit one
-// HashRouter accepts (#/query?<params>) instead, and reverse the parse on mount.
+// HashRouter accepts (#/query?<params>) instead.
 const SHARE_PREFIX = "#/query?"
 const installShareOverride = () => {
     Yasgui.Tab.prototype.getShareableLink = function () {
@@ -95,14 +97,11 @@ const installShareOverride = () => {
     }
 }
 
-const sharedQueryFromUrl = () => {
-    if (!location.hash.startsWith(SHARE_PREFIX)) return null
-    return new URLSearchParams(location.hash.slice(SHARE_PREFIX.length)).get("query")
-}
-
 export default function Query() {
+    const { search } = useLocation()
     const editorRef = useRef(null)
     const yasguiRef = useRef(null)
+    const [selectedExample, setSelectedExample] = useState("")
     const [visualOpen, setVisualOpen] = useState(false)
     const [visualExample, setVisualExample] = useState(null)
     const [visualConfig, setVisualConfig] = useState(null)
@@ -114,6 +113,10 @@ export default function Query() {
     }, [])
     useEffect(() => {
         if (!visualOpen || visualConfig) return
+        if (queryEndpoint) {
+            setVisualConfig(buildSparnaturalConfig(federationTtl))
+            return
+        }
         let cancelled = false
         setVisualError("")
         queryRequest(null, status => { if (!cancelled) setStatus(status) }).then(hints => {
@@ -139,24 +142,21 @@ export default function Query() {
     }, [])
 
     useEffect(() => {
-        installInterceptor()
+        if (!queryEndpoint) installInterceptor()
         installShareOverride()
         const el = editorRef.current
         if (!el) return
         const y = new Yasgui(el, {
             requestConfig: { endpoint: ENDPOINT, method: "POST" },
+            persistenceId: queryEndpoint ? `${location.pathname}:${queryEndpoint}` : Yasgui.defaults.persistenceId,
             copyEndpointOnNewTab: false,
             populateFromUrl: false,
-            yasqe: { editorHeight: EDITOR_HEIGHT },
+            // Endpoint queries can use RDF 1.2 syntax beyond Yasqe's bundled grammar.
+            yasqe: { editorHeight: EDITOR_HEIGHT, syntaxErrorCheck: !queryEndpoint },
             yasr: { prefixes: displayPrefixes },
         })
         yasguiRef.current = y
         y.getTab()?.getYasqe()?.setSize(null, EDITOR_HEIGHT)
-        const shared = sharedQueryFromUrl()
-        if (shared) {
-            y.getTab()?.setQuery(shared)
-            if (new URLSearchParams(location.hash.slice(SHARE_PREFIX.length)).get("run") === "1") y.getTab()?.getYasqe()?.query()
-        }
         return () => {
             yasguiRef.current = null
             el.innerHTML = ""
@@ -164,9 +164,21 @@ export default function Query() {
         }
     }, [])
 
+    useEffect(() => {
+        const params = new URLSearchParams(search)
+        const example = QUERY_EXAMPLES.find(({ id }) => id === params.get("example"))
+        const query = params.get("query") ?? example?.query
+        setSelectedExample(params.has("query") ? "" : example?.id ?? "")
+        if (!query) return
+        setVisualExample(null)
+        setVisualOpen(false)
+        setEditorQuery(query, params.get("run") === "1")
+    }, [search, setEditorQuery])
+
     const selectExample = (event) => {
         const example = QUERY_EXAMPLES.find(({ id }) => id === event.target.value)
         if (!example) return
+        setSelectedExample(example.id)
         if (example.visual) {
             setVisualExample(example)
             setVisualOpen(true)
@@ -182,9 +194,11 @@ export default function Query() {
             <div className="query-toolbar">
                 <HelpTip title="Query" label="About the query editor">
                     <div>
-                        An editor for SPARQL, the query language for graph data, running entirely
-                        in your browser against the finished directory: no server, no endpoint.
-                        Share links carry the query in the URL.
+                        An editor for SPARQL, the query language for graph data.
+                        {queryEndpoint
+                            ? " Queries run on the configured endpoint, including its named graphs."
+                            : " Queries run in your browser against the finished directory."}
+                        {" "}Share links carry the query in the URL.
                     </div>
                     <div>
                         Choose a prepared example or build a query visually. The visual builder
@@ -192,7 +206,7 @@ export default function Query() {
                     </div>
                 </HelpTip>
                 {QUERY_EXAMPLES.length > 0 && (
-                    <select className="query-example-select" defaultValue="" onChange={selectExample}
+                    <select className="query-example-select" value={selectedExample} onChange={selectExample}
                         aria-label="Example queries">
                         <option value="" disabled>Choose an example…</option>
                         {TEXT_EXAMPLES.map((example) => (
@@ -214,6 +228,9 @@ export default function Query() {
                         Build visually <span className="query-toggle-caret" aria-hidden="true">▾</span>
                     </button>
                 )}
+                {queryEndpoint && <span className="query-endpoint">
+                    Endpoint: {queryEndpoint}
+                </span>}
             </div>
             {status && <p role="status" style={{ margin: "0.25rem 0", fontSize: 13 }}>{status}</p>}
             {visualOpen && visualError && <p>{visualError}</p>}

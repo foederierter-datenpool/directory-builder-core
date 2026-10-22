@@ -37,3 +37,15 @@ test("webappChunking is optional and accepts a single boolean", async () => {
         assert.equal(report.results.length === 0, valid, value || "omitted")
     }
 })
+
+test("queryEndpoint accepts one HTTP endpoint or remains omitted", async () => {
+    const validator = buildValidator(fs.readFileSync(new URL("../src/validate/federation.shacl.ttl", import.meta.url), "utf8"))
+    const ttl = fs.readFileSync(path.join(INSTANCE_ROOT, "config/federation.ttl"), "utf8")
+    for (const [value, valid] of [
+        ["", true], ['"https://example.org/sparql"', true], ['"http://localhost:3030/directory/sparql"', true],
+        ['"/sparql"', false], ['"https://"', false], ['"https://example.org/a", "https://example.org/b"', false],
+    ]) {
+        const report = await validator.validate({ dataset: turtleToDataset(ttl + (value ? `\n:federation :queryEndpoint ${value} .` : "")) })
+        assert.equal(report.results.length === 0, valid, value || "omitted")
+    }
+})

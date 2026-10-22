@@ -71,6 +71,7 @@ main { flex: 1; min-height: 0 }
 .data-tree-file code { color: #666; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px }
 .query-page { display: flex; flex-direction: column; min-height: 100%; overflow: visible }
 .query-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.65rem; padding: 0.5rem 1rem; border-bottom: 1px solid #ddd }
+.query-endpoint { color: #666; font-size: 13px; overflow-wrap: anywhere }
 .query-example-select, .query-visual-toggle { box-sizing: border-box; min-height: 30px; border: 1px solid #ccc; border-radius: 4px; background: white; color: #444; font-size: 13px }
 .query-example-select { max-width: 30rem; padding: 0.3rem 0.5rem; cursor: pointer }
 .query-visual-toggle { display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.3rem 0.65rem; cursor: pointer }

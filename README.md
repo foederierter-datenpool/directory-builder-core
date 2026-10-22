@@ -252,7 +252,14 @@ use the full RDF files.
 
 Query opens without loading the directory. Its first query or visual-builder
 use loads the complete graph into a worker, which parses and queries it without
-blocking the page. Subsequent queries reuse that store.
+blocking the page. Subsequent queries reuse that store. Set
+`:federation :queryEndpoint "https://example.org/directory/sparql"` to query a
+server instead, including its named graphs. The endpoint must allow browser
+requests through CORS; its snapshot can differ from the site's downloads.
+
+Query examples in `webapp/content/query-examples.ttl` use `cdp:query` for inline
+SPARQL or `cdp:queryFile` for a site-relative file. Links of the form
+`#/query?example=<URL-encoded example IRI>` open that example in the editor.
 
 From an instance directory:
 

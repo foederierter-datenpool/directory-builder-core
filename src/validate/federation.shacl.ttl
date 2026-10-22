@@ -38,6 +38,11 @@
     sh:property [
         sh:path :webappChunking ; sh:maxCount 1 ; sh:datatype xsd:boolean ;
         sh:message ":webappChunking must be a single boolean"
+    ] ;
+    sh:property [
+        sh:path :queryEndpoint ; sh:maxCount 1 ; sh:datatype xsd:string ;
+        sh:pattern "^https?://[^/ ]+(/[^ ]*)?$" ;
+        sh:message ":queryEndpoint must be a single absolute http(s) URL"
     ] .
 
 # ---- Sources ------------------------------------------------------------
