@@ -29,8 +29,8 @@ container's 8 GB limit. Stop other heavy containers during import. The
 [Germany extract](https://download.geofabrik.de/europe/germany.html) is about
 5 GB, but downloading it is only the first step: osm2pgsql reads its nodes,
 ways and relations into PostgreSQL, then Nominatim computes addresses and
-builds search indexes. This is disk- and memory-intensive work, not simply
-unpacking the file. The API becomes available only after indexing finishes.
+builds search indexes. This work is disk- and memory-intensive. The API
+becomes available only after indexing finishes.
 
 Allow **roughly 12–24 hours for the first Germany import** on a 16 GB laptop
 with external SSD storage; it may take longer. Historical Germany imports

@@ -1,7 +1,7 @@
 # Example use case
 
 A minimal, self-contained example use case that exercises the whole pipeline with three
-**static file sources** — two fictional library directories (`cityopen`, `civichub`)
+**static file sources**: two fictional library directories (`cityopen`, `civichub`)
 with **deliberately different schemas** that partly overlap, so the field
 mappings, then Match/Merge/Resolve, all have visible work to do, plus a
 **multi-entity source** (`readcity`) whose rows each denormalise a reading
@@ -24,8 +24,8 @@ example/
     readcity/  { extract.sparql, static/programs.json }
 ```
 
-That's everything a use case is: config + one folder per source. Each source
-folder is self-contained — how to fetch it, how to extract from it, and (for
+A use case consists of config plus one folder per source. Each source
+folder is self-contained: how to fetch it, how to extract from it, and (for
 static sources) the data itself.
 
 ## Run it
@@ -46,7 +46,7 @@ await new Pipeline({ root: "example/" }).run()  // root defaults to process.cwd(
 ```
 
 A downstream use-case repo does the same with the published package: depend on
-`@directory-builder/core` and call `npx directory-builder` — no engine code in
+`@directory-builder/core` and call `npx directory-builder`, with no engine code in
 the use case.
 
 Outputs land in `data/` (git-ignored, regenerable):
@@ -65,5 +65,5 @@ data/catalog.ttl                 DCAT-AP.de catalog metadata (when publishing)
 data/pipeline/federate-log.ttl   journaled extract→…→resolve steps
 ```
 
-The two `*-log.ttl` files are the engines' p-plan step journals — written as a
+The two `*-log.ttl` files are the engines' p-plan step journals. Written as a
 side effect of execution, they are what the webapp's Pipeline page renders.
