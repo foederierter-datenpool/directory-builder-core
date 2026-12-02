@@ -341,6 +341,19 @@ test("publish writes a catalog conforming to the DCAT-AP.de shape", async () => 
     assert.ok(catalog.some((q) => q.subject.value === dist
         && q.predicate.value === "http://dcat-ap.de/def/dcatde/licenseAttributionByText"),
         "the distribution template is stamped onto it")
+    // directory.ttl is a direct file: both URLs point at it, typed with the
+    // DCAT-AP canonical (http) IANA media type IRI.
+    const distObjects = (p) => catalog.filter((q) => q.subject.value === dist && q.predicate.value === p).map((q) => q.object.value)
+    assert.deepEqual(distObjects("http://www.w3.org/ns/dcat#accessURL"), [dist])
+    assert.deepEqual(distObjects("http://www.w3.org/ns/dcat#downloadURL"), [dist])
+    assert.deepEqual(distObjects("http://www.w3.org/ns/dcat#mediaType"),
+        ["http://www.iana.org/assignments/media-types/text/turtle"])
+    // Every dataset is rebuilt by the run, so it carries the catalog's timestamp.
+    const modified = catalog.filter((q) => q.predicate.value === "http://purl.org/dc/terms/modified")
+    assert.deepEqual(modified.map((q) => q.subject.value).sort(),
+        ["https://example.org/d/#catalog", "https://example.org/d/#thingDataset"])
+    assert.equal(new Set(modified.map((q) => q.object.value)).size, 1, "one run timestamp")
+    assert.ok(modified.every((q) => q.object.datatype.value === "http://www.w3.org/2001/XMLSchema#dateTime"))
     // The config's subjects live in the shared pipeline namespace, so they are
     // renamed onto :baseUrl — one instance's catalog must be identifiable.
     assert.deepEqual(
