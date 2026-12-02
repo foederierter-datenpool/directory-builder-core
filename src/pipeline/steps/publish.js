@@ -8,7 +8,7 @@ const { dcat: DCAT, dct: DCT, dcatde: DCATDE } = NS
 const RDFS_LABEL = `${NS.rdfs}label`
 const RDF_TYPE = `${NS.rdf}type`
 const DATETIME = df.namedNode(`${NS.xsd}dateTime`)
-const TURTLE_MEDIA_TYPE = df.namedNode("https://www.iana.org/assignments/media-types/text/turtle")
+const TURTLE_MEDIA_TYPE = df.namedNode("http://www.iana.org/assignments/media-types/text/turtle")
 // Webapp routes (hash router). Download is where a human gets the other
 // formats: they are built in the browser from directory.ttl on click, so they have
 // no URL and cannot be distributions — this page is how they are reachable.
@@ -22,7 +22,9 @@ const PIPELINE_ROUTE = "#/pipeline"
 // DCAT-AP.de catalog metadata for the directory: publication.ttl carried
 // through, plus what only the run knows — dct:modified and the Turtle
 // distribution. Its accessURL is directory.ttl under the deployed webapp, which
-// serves data/ verbatim; the :DistributionTemplate's remaining properties
+// serves data/ verbatim — a direct file, so it is the downloadURL as well. Each
+// dataset carries the run's dct:modified too, since every one of them is rebuilt
+// by the run that stamps the catalog. The :DistributionTemplate's remaining properties
 // (license, attribution) are stamped onto it. Turtle is the only distribution
 // there can be — the webapp's other formats (JSON-LD, the per-schema CSV/JSON
 // zips, the instance's exporters) are built in the browser and never exist as
@@ -71,14 +73,16 @@ export async function runPublish({ abs }, out) {
             .map((s) => one(fed, s, RDFS_LABEL) ?? sourceName(s))
     }
 
+    const modified = df.literal(new Date().toISOString(), DATETIME)
     const carried = pub.filter((q) => q.subject.value !== template && q.predicate.value !== `${CDP}publishedAs`)
     const quads = [
         ...carried.map((q) => df.quad(rebase(q.subject), q.predicate, rebase(q.object))),
         ...pub.filter((q) => q.subject.value === template && q.predicate.value !== RDF_TYPE)
             .map((q) => df.quad(dist, q.predicate, rebase(q.object))),
-        df.quad(catalog, df.namedNode(`${DCT}modified`), df.literal(new Date().toISOString(), DATETIME)),
+        df.quad(catalog, df.namedNode(`${DCT}modified`), modified),
         df.quad(dist, df.namedNode(RDF_TYPE), df.namedNode(`${DCAT}Distribution`)),
         df.quad(dist, df.namedNode(`${DCAT}accessURL`), dist),
+        df.quad(dist, df.namedNode(`${DCAT}downloadURL`), dist),
         df.quad(dist, df.namedNode(`${DCAT}mediaType`), TURTLE_MEDIA_TYPE),
         ...pub.filter((q) => q.predicate.value === `${CDP}publishedAs`).flatMap((q) => {
             const d = rebase(q.object)
@@ -88,6 +92,7 @@ export async function runPublish({ abs }, out) {
             return [
                 df.quad(catalog, df.namedNode(`${DCAT}dataset`), d),
                 df.quad(d, df.namedNode(`${DCAT}distribution`), dist),
+                df.quad(d, df.namedNode(`${DCT}modified`), modified),
                 df.quad(d, df.namedNode(`${DCAT}landingPage`), df.namedNode(`${baseUrl}${DOWNLOAD_ROUTE}`)),
                 df.quad(d, df.namedNode(`${DCATDE}qualityProcessURI`), df.namedNode(`${baseUrl}${PIPELINE_ROUTE}`)),
                 ...(targetClass ? [df.quad(d, df.namedNode(`${DCT}conformsTo`), df.namedNode(targetClass))] : []),
