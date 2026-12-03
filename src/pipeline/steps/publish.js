@@ -8,6 +8,7 @@ const { dcat: DCAT, dct: DCT, dcatde: DCATDE } = NS
 const RDFS_LABEL = `${NS.rdfs}label`
 const RDF_TYPE = `${NS.rdf}type`
 const DATETIME = df.namedNode(`${NS.xsd}dateTime`)
+const DATE = df.namedNode(`${NS.xsd}date`)
 const TURTLE_MEDIA_TYPE = df.namedNode("http://www.iana.org/assignments/media-types/text/turtle")
 // Webapp routes (hash router). Download is where a human gets the other
 // formats: they are built in the browser from directory.ttl on click, so they have
@@ -43,6 +44,13 @@ const PIPELINE_ROUTE = "#/pipeline"
 // has no slot for schema:Organization), and dct:conformsTo strictly wants a
 // standard rather than a class; pointing it at the class is the loose but usual
 // reading, and it is the one triple that tells a consumer what is inside.
+//
+// A directory is continuously updated, so publication.ttl gives its temporal
+// coverage a dcat:startDate (the first harvest) and nothing to end it. DCAT-AP
+// validators at the "recommended" level want dcat:endDate on every
+// dct:PeriodOfTime, and the honest end is this snapshot: each dct:temporal of a
+// published dataset that has no dcat:endDate gets the run's date. An author's
+// explicit endDate is left alone.
 
 export async function runPublish({ abs }, out) {
     const pubTtl = fs.readFileSync(abs(PATHS.publication), "utf8")
@@ -73,13 +81,22 @@ export async function runPublish({ abs }, out) {
             .map((s) => one(fed, s, RDFS_LABEL) ?? sourceName(s))
     }
 
-    const modified = df.literal(new Date().toISOString(), DATETIME)
+    const runAt = new Date().toISOString()
+    const modified = df.literal(runAt, DATETIME)
+    const runDate = df.literal(runAt.slice(0, 10), DATE)
+    const datasets = new Set(pub.filter((q) => q.predicate.value === `${CDP}publishedAs`).map((q) => q.object.value))
+    const openPeriods = pub
+        .filter((q) => datasets.has(q.subject.value) && q.predicate.value === `${DCT}temporal`)
+        .map((q) => q.object)
+        .filter((t, i, all) => all.findIndex((u) => u.equals(t)) === i)
+        .filter((t) => !pub.some((q) => q.subject.equals(t) && q.predicate.value === `${DCAT}endDate`))
     const carried = pub.filter((q) => q.subject.value !== template && q.predicate.value !== `${CDP}publishedAs`)
     const quads = [
         ...carried.map((q) => df.quad(rebase(q.subject), q.predicate, rebase(q.object))),
         ...pub.filter((q) => q.subject.value === template && q.predicate.value !== RDF_TYPE)
             .map((q) => df.quad(dist, q.predicate, rebase(q.object))),
         df.quad(catalog, df.namedNode(`${DCT}modified`), modified),
+        ...openPeriods.map((t) => df.quad(rebase(t), df.namedNode(`${DCAT}endDate`), runDate)),
         df.quad(dist, df.namedNode(RDF_TYPE), df.namedNode(`${DCAT}Distribution`)),
         df.quad(dist, df.namedNode(`${DCAT}accessURL`), dist),
         df.quad(dist, df.namedNode(`${DCAT}downloadURL`), dist),
