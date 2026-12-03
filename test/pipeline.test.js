@@ -382,6 +382,32 @@ test("publish writes a catalog conforming to the DCAT-AP.de shape", async () => 
         ["Merged from alpha, beta by this directory's pipeline."])
 })
 
+// A continuously updated directory states only where its coverage starts;
+// publish closes each open dct:PeriodOfTime at the run's date (DCAT-AP
+// "recommended" wants dcat:endDate), and leaves an author's explicit end alone.
+test("publish ends open temporal coverage at the run date", async () => {
+    const root = makeInstance("publish-temporal", { federation: publishedFederation, sources: { alpha, beta },
+        publication: publication
+            .replace('dct:description "Testdaten"@de ;',
+                'dct:description "Testdaten"@de ;\n    dct:temporal [ a dct:PeriodOfTime ; dcat:startDate "2024-01-01"^^xsd:date ] , :closedPeriod ;')
+            .replace("@prefix foaf:", "@prefix xsd:    <http://www.w3.org/2001/XMLSchema#> .\n@prefix foaf:")
+            + ':closedPeriod a dct:PeriodOfTime ; dcat:startDate "2020-01-01"^^xsd:date ; dcat:endDate "2021-12-31"^^xsd:date .\n' })
+    await new Pipeline({ root }).run()
+    assert.deepEqual(await validate(root), [])
+    const catalog = parseTtl(fs.readFileSync(path.join(root, PATHS.catalog), "utf8"))
+    const DCAT = "http://www.w3.org/ns/dcat#"
+    const periods = catalog.filter((q) => q.predicate.value === "http://purl.org/dc/terms/temporal").map((q) => q.object)
+    assert.equal(periods.length, 2)
+    const endOf = (t) => catalog.filter((q) => q.subject.equals(t) && q.predicate.value === `${DCAT}endDate`).map((q) => q.object)
+    const open = periods.find((t) => t.termType === "BlankNode")
+    const closed = periods.find((t) => t.termType === "NamedNode")
+    const runDate = catalog.find((q) => q.subject.value === "https://example.org/d/#catalog"
+        && q.predicate.value === "http://purl.org/dc/terms/modified").object.value.slice(0, 10)
+    assert.deepEqual(endOf(open).map((o) => [o.value, o.datatype.value]),
+        [[runDate, "http://www.w3.org/2001/XMLSchema#date"]], "the open period ends at the run date")
+    assert.deepEqual(endOf(closed).map((o) => o.value), ["2021-12-31"], "an explicit endDate is untouched")
+})
+
 // ---- Test: the publication.ttl draft ---------------------------------------
 // `directory-builder init publication` writes a first draft from federation.ttl.
 // Its contract is that it is valid on arrival: the publish step runs on it
